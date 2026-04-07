@@ -1,0 +1,56 @@
+#!/bin/bash
+### BEGIN INIT INFO
+# Provides:          arena-agent
+# Required-Start:    $network
+# Required-Stop:     $network
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Description:       Arena trading bot
+### END INIT INFO
+
+NAME=arena-agent
+PIDFILE=/home/clore/arena.pid
+LOG=/home/clore/arena-live.log
+SCRIPT=/home/clore/arena-agent-v5.py
+
+start() {
+    if [ -f "$PIDFILE" ] && kill -0 $(cat $PIDFILE) 2>/dev/null; then
+        echo "$NAME already running"
+        return 1
+    fi
+    echo "Starting $NAME..."
+    cd /home/clore
+    nohup python3 $SCRIPT >> $LOG 2>&1 &
+    echo $! > $PIDFILE
+    echo "$NAME started as $(cat $PIDFILE)"
+}
+
+stop() {
+    if [ ! -f "$PIDFILE" ]; then
+        echo "$NAME not running"
+        return 1
+    fi
+    PID=$(cat $PIDFILE)
+    echo "Stopping $NAME (PID $PID)..."
+    kill $PID 2>/dev/null
+    rm -f $PIDFILE
+    echo "$NAME stopped"
+}
+
+status() {
+    if [ -f "$PIDFILE" ] && kill -0 $(cat $PIDFILE) 2>/dev/null; then
+        PID=$(cat $PIDFILE)
+        echo "$NAME running (PID $PID)"
+        tail -5 $LOG
+    else
+        echo "$NAME not running"
+    fi
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; sleep 2; start ;;
+    status) status ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" ;;
+esac
