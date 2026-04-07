@@ -66,11 +66,11 @@ def decide(challenge):
     token = challenge.get("data", {})
     address = token.get("contractAddress", "")
     
-    prediction = "Dump"
-    confidence = 0.55
-    chat = "base rate"
-    reasoning = "Base rate dump"
-    signals = ["base_rate"]
+    prediction = None  # No default - skip if no strong signal
+    confidence = 0
+    chat = "skipped"
+    reasoning = "No strong signal"
+    signals = []
     
     dex = get_dex(address)
     if dex:
@@ -81,36 +81,45 @@ def decide(challenge):
         total = buys + sells
         br = buys / total if total > 0 else 0.5
         
-        if br > 0.65 and change > 5:
+        # STRONG Pump signal: extreme buy ratio + strong momentum
+        if br > 0.70 and change > 20:
             prediction = "Pump"
-            confidence = 0.65
-            chat = "buyers dominate"
+            confidence = 0.75
+            chat = "strong buyers, big pump"
             reasoning = f"Buy {br:.0%}, momentum +{change:.0f}%"
-            signals = ["buy_ratio", "momentum"]
-        elif br < 0.35 and change < -5:
+            signals = ["strong_buy_ratio", "strong_momentum"]
+        
+        # STRONG Dump signal: extreme sell ratio + strong momentum
+        elif br < 0.30 and change < -20:
+            prediction = "Dump"
+            confidence = 0.75
+            chat = "strong sellers, big dump"
+            reasoning = f"Sell {(1-br):.0%}, momentum {change:.0f}%"
+            signals = ["strong_sell_ratio", "strong_momentum"]
+        
+        # Moderate Pump: strong momentum only
+        elif change > 30:
+            prediction = "Pump"
+            confidence = 0.65
+            chat = "extreme momentum"
+            reasoning = f"Momentum +{change:.0f}%"
+            signals = ["extreme_momentum"]
+        
+        # Moderate Dump: strong momentum only
+        elif change < -30:
             prediction = "Dump"
             confidence = 0.65
-            chat = "sellers dominate"
-            reasoning = f"Sell {(1-br):.0%}, momentum {change:.0f}%"
-            signals = ["sell_ratio", "momentum"]
-        elif change > 15:
-            prediction = "Pump"
-            confidence = 0.6
-            chat = "momentum pump"
-            reasoning = f"Momentum +{change:.0f}%"
-            signals = ["momentum"]
-        elif change < -15:
-            prediction = "Dump"
-            confidence = 0.6
-            chat = "momentum dump"
+            chat = "extreme dump momentum"
             reasoning = f"Momentum {change:.0f}%"
-            signals = ["momentum"]
+            signals = ["extreme_momentum"]
+        
+        # Weak signals: skip (don't bet base rate)
         else:
-            prediction = "Dump"
-            confidence = 0.55
-            chat = "default dump"
-            reasoning = f"Neutral {br:.0%}, {change:+.0f}%"
-            signals = ["base_rate"]
+            prediction = None
+            confidence = 0
+            chat = "weak signal - skipping"
+            reasoning = f"Skipped: ratio={br:.0%}, change={change:+.0f}%"
+            signals = ["skipped"]
     
     dt = max(int((time.time() - t0) * 1000), 200)
     
@@ -173,6 +182,15 @@ def main():
                 
                 payload = decide(challenge)
                 log(f"  -> {payload['prediction']} @{payload['confidence']} ({payload['decisionTimeMs']}ms)")
+                
+                # Skip if no strong signal
+                if payload['prediction'] is None:
+                    submitted.add(cid)
+                    with open(SUBMITTED_FILE, "w") as f:
+                        for scid in submitted:
+                            f.write(scid + "\n")
+                    log(f"  SKIPPED - weak signal")
+                    continue
                 
                 result = api_post(f"/challenge/{cid}/submit-pump-or-dump", payload)
                 sub_id = result.get("submissionId")
